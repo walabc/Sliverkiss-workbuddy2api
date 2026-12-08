@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SOURCE_REPO: https://github.com/LiBwrt/LibWrt
   SOURCE_BRANCH: 25.12-nss
@@ -56,8 +60,10 @@ jobs:
           src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main
           FEEDS
           sed -i 's/^ *//' feeds.conf.default
+          cat feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a || true
+          ./scripts/feeds install -f -p packages microsocks lyaml lua-neturl dns2tcp ipt2socks || true
           ./scripts/feeds install -f luci-app-ssr-plus luci-app-lucky luci-app-easytier
 
       - name: Verify feeds
@@ -66,6 +72,9 @@ jobs:
           for d in package/feeds/packages/lyaml package/feeds/packages/lua-neturl package/feeds/packages/microsocks package/feeds/helloworld/luci-app-ssr-plus package/feeds/helloworld/mihomo package/feeds/lucky/luci-app-lucky package/feeds/easytier/luci-app-easytier; do
             if [ ! -e "$d" ]; then echo "MISSING: $d"; ls package/feeds; exit 1; fi
           done
+          if [ ! -f package/feeds/packages/microsocks/files/microsocks.init ]; then
+            echo "microsocks 链接到了 helloworld 的裸二进制版本（缺 init 脚本），需要修正"; exit 1
+          fi
           echo "feeds ok"
 
       - name: Enable BBR in kernel config
@@ -116,6 +125,12 @@ jobs:
         run: |
           cd openwrt
           make -j$(nproc) || make -j1 V=s
+
+      - name: Dump package logs on failure
+        if: failure()
+        run: |
+          cd openwrt
+          ls -t logs/*.txt 2>/dev/null | head -5 | while read f; do echo "===== $f ====="; tail -60 "$f"; done
 
       - name: Report images
         run: |
