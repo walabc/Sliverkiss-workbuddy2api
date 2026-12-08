@@ -71,10 +71,10 @@ jobs:
       - name: Enable BBR in kernel config
         run: |
           cd openwrt
-          KCFG=target/linux/qualcommax/config-6.12
-          sed -i '/^CONFIG_TCP_CONG_BBR/d;/^CONFIG_DEFAULT_TCP_CONG=/d' "$KCFG"
-          printf 'CONFIG_TCP_CONG_BBR=y\nCONFIG_DEFAULT_TCP_CONG="bbr"\n' >> "$KCFG"
-          grep -n 'BBR\|DEFAULT_TCP_CONG' "$KCFG"
+          GCFG=target/linux/generic/config-6.12
+          sed -i 's/^# CONFIG_TCP_CONG_BBR is not set$/CONFIG_TCP_CONG_BBR=y/' "$GCFG"
+          sed -i 's/^CONFIG_DEFAULT_TCP_CONG=.*/CONFIG_DEFAULT_TCP_CONG="bbr"/' "$GCFG"
+          grep -n 'TCP_CONG_BBR\|DEFAULT_TCP_CONG' "$GCFG"
 
       - name: Inject image files
         run: |
