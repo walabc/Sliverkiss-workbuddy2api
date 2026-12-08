@@ -1,0 +1,62 @@
+#!/bin/sh
+#
+# ZN M2 first-boot defaults
+#
+
+# LAN 保持在 192.168.2.1，避免刷完找不到设备
+uci -q batch <<'EOT'
+set network.lan.ipaddr='192.168.2.1'
+set network.lan.netmask='255.255.255.0'
+set system.@system[0].hostname='ZN-M2'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+set dropbear.@dropbear[0].PasswordAuth='on'
+set dropbear.@dropbear[0].RootPasswordAuth='on'
+commit network
+commit system
+commit dropbear
+EOT
+
+# root 密码 = password
+printf 'password\npassword\n' | passwd root >/dev/null 2>&1
+
+# SOCKS5 (microsocks) 首启生成随机密码，写入 /root/socks5.txt
+PASS=$(head -c 32 /dev/urandom | md5sum | cut -c1-16)
+uci -q batch <<EOT
+set microsocks.config.enabled='1'
+set microsocks.config.listenip='::'
+set microsocks.config.port='1081'
+set microsocks.config.user='znm2'
+set microsocks.config.password='$PASS'
+set microsocks.config.auth_once='0'
+set microsocks.config.internet_access='0'
+set microsocks.config.quiet='1'
+commit microsocks
+EOT
+echo "SOCKS5  host=192.168.2.1  port=1081  user=znm2  pass=$PASS" > /root/socks5.txt
+chmod 600 /root/socks5.txt
+
+# 防火墙: 只放行 lan 与 easytier 区域，绝不上 WAN
+uci -q batch <<'EOT'
+add firewall rule
+set firewall.@rule[-1].name='Allow-SOCKS5-LAN'
+set firewall.@rule[-1].src='lan'
+set firewall.@rule[-1].proto='tcp'
+set firewall.@rule[-1].dest_port='1081'
+set firewall.@rule[-1].target='ACCEPT'
+commit firewall
+EOT
+
+if uci -q show firewall | grep -q "\.easytier=.*zone"; then
+	uci -q batch <<'EOT'
+add firewall rule
+set firewall.@rule[-1].name='Allow-SOCKS5-EASYTIER'
+set firewall.@rule[-1].src='easytier'
+set firewall.@rule[-1].proto='tcp'
+set firewall.@rule[-1].dest_port='1081'
+set firewall.@rule[-1].target='ACCEPT'
+commit firewall
+EOT
+fi
+
+exit 0
