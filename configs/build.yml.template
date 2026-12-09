@@ -82,8 +82,11 @@ jobs:
           cd openwrt
           GCFG=target/linux/generic/config-6.12
           sed -i 's/^# CONFIG_TCP_CONG_BBR is not set$/CONFIG_TCP_CONG_BBR=y/' "$GCFG"
+          # 6.12 的默认拥塞算法是 choice：必须显式选中 BBR 并取消 CUBIC，否则 syncconfig 会交互提问并失败
+          sed -i 's/^CONFIG_DEFAULT_CUBIC=y$/# CONFIG_DEFAULT_CUBIC is not set/' "$GCFG"
           sed -i 's/^CONFIG_DEFAULT_TCP_CONG=.*/CONFIG_DEFAULT_TCP_CONG="bbr"/' "$GCFG"
-          grep -n 'TCP_CONG_BBR\|DEFAULT_TCP_CONG' "$GCFG"
+          grep -q '^CONFIG_DEFAULT_BBR=y$' "$GCFG" || printf 'CONFIG_DEFAULT_BBR=y\n' >> "$GCFG"
+          grep -nE 'TCP_CONG_BBR|DEFAULT_(CUBIC|BBR|RENO|TCP_CONG)' "$GCFG"
 
       - name: Inject image files
         run: |
