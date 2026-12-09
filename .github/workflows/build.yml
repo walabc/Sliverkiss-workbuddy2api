@@ -124,6 +124,16 @@ jobs:
       - name: Download sources
         run: cd openwrt && make download -j8
 
+      - name: Provide host upx for mihomo
+        run: |
+          cd openwrt
+          UPX_BIN=$(command -v upx-ucl || command -v upx || true)
+          if [ -z "$UPX_BIN" ]; then echo "system upx not found"; exit 1; fi
+          echo "system upx: $UPX_BIN"
+          mkdir -p staging_dir/host/bin
+          ln -sf "$UPX_BIN" staging_dir/host/bin/upx
+          staging_dir/host/bin/upx --version | head -2
+
       - name: Build firmware
         run: |
           cd openwrt
