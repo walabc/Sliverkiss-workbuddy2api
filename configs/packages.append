@@ -16,6 +16,7 @@ CONFIG_PACKAGE_mihomo=y
 # ---- 其他插件 ----
 CONFIG_PACKAGE_luci-app-lucky=y
 CONFIG_PACKAGE_luci-app-easytier=y
+CONFIG_PACKAGE_easytier=y
 CONFIG_PACKAGE_microsocks=y
 
 # ---- 加速: 全锥 NAT (BBR 由 workflow 写入内核 config) ----

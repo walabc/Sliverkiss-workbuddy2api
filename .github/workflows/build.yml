@@ -145,6 +145,13 @@ jobs:
           cd openwrt
           ls -t logs/*.txt 2>/dev/null | head -5 | while read f; do echo "===== $f ====="; tail -60 "$f"; done
 
+      - name: Verify BBR in built kernel config
+        run: |
+          cd openwrt
+          KCFG=$(ls build_dir/target-*/linux-*/linux-*/.config 2>/dev/null | head -1)
+          echo "kernel config: $KCFG"
+          grep -E '^CONFIG_(TCP_CONG_BBR|DEFAULT_BBR)=' "$KCFG" || { echo "BBR not enabled in kernel"; exit 1; }
+
       - name: Report images
         run: |
           cd openwrt
