@@ -77,6 +77,16 @@ jobs:
           fi
           echo "feeds ok"
 
+      - name: Apply dns2tcp AAAA-filter patch
+        run: |
+          cd openwrt
+          PKGDIR=$(readlink -f package/feeds/packages/dns2tcp)
+          echo "dns2tcp pkgdir: $PKGDIR"
+          mkdir -p "$PKGDIR/patches"
+          cp -v "$GITHUB_WORKSPACE"/patches/dns2tcp/*.patch "$PKGDIR/patches/"
+          ls -l "$PKGDIR/patches/"
+          grep -n 'filter out AAAA' "$PKGDIR/patches/"*.patch | head -3
+
       - name: Enable BBR in kernel config
         run: |
           cd openwrt
@@ -151,6 +161,16 @@ jobs:
           KCFG=$(ls build_dir/target-*/linux-*/linux-*/.config 2>/dev/null | head -1)
           echo "kernel config: $KCFG"
           grep -E '^CONFIG_(TCP_CONG_BBR|DEFAULT_BBR)=' "$KCFG" || { echo "BBR not enabled in kernel"; exit 1; }
+
+      - name: Verify dns2tcp patch applied
+        run: |
+          cd openwrt
+          BIN=$(ls build_dir/target-*/dns2tcp-*/dns2tcp 2>/dev/null | head -1)
+          echo "dns2tcp binary: $BIN"
+          if [ -z "$BIN" ]; then echo "dns2tcp binary not found"; exit 1; fi
+          grep -aq "filter out AAAA queries" "$BIN" || { echo "AAAA filter string missing in dns2tcp"; exit 1; }
+          grep -aq "\-A" "$BIN" || { echo "-A option string missing in dns2tcp"; exit 1; }
+          echo "dns2tcp AAAA filter: OK"
 
       - name: Report images
         run: |

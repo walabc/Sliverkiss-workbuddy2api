@@ -1,0 +1,104 @@
+--- a/dns2tcp.c
++++ b/dns2tcp.c
+@@ -135,6 +135,7 @@
+     FLAG_REUSE_PORT  = 1 << 1, /* udp listen */
+     FLAG_VERBOSE     = 1 << 2, /* logging */
+     FLAG_LOCAL_ADDR  = 1 << 3, /* tcp local addr */
++    FLAG_FILTER_AAAA = 1 << 4, /* filter AAAA queries */
+ };
+ 
+ #define has_flag(flag) (g_flags & (flag))
+@@ -174,6 +175,7 @@
+            " -s <syncnt>             set TCP_SYNCNT option for tcp socket\n"
+            " -6                      set IPV6_V6ONLY option for udp socket\n"
+            " -r                      set SO_REUSEPORT option for udp socket\n"
++           " -A                      filter out AAAA queries (reply empty answer)\n"
+            " -v                      print verbose log, used for debugging\n"
+            " -V                      print version number of dns2tcp and exit\n"
+            " -h                      print help information of dns2tcp and exit\n"
+@@ -257,7 +259,7 @@
+ 
+     opterr = 0;
+     int shortopt;
+-    const char *optstr = "L:R:l:s:6rafvVh";
++    const char *optstr = "L:R:l:s:6rAfvVh";
+     while ((shortopt = getopt(argc, argv, optstr)) != -1) {
+         switch (shortopt) {
+             case 'L':
+@@ -295,6 +297,9 @@
+             case 'r':
+                 add_flag(FLAG_REUSE_PORT);
+                 break;
++            case 'A':
++                add_flag(FLAG_FILTER_AAAA);
++                break;
+             case 'a':
+                 /* nop */
+                 break;
+@@ -399,6 +404,7 @@
+     if (g_syn_cnt) log_info("enable TCP_SYNCNT:%hhu sockopt", g_syn_cnt);
+     if (has_flag(FLAG_IPV6_V6ONLY)) log_info("enable IPV6_V6ONLY sockopt");
+     if (has_flag(FLAG_REUSE_PORT)) log_info("enable SO_REUSEPORT sockopt");
++    if (has_flag(FLAG_FILTER_AAAA)) log_info("filter out AAAA queries");
+     log_verbose("print the verbose log");
+ 
+     g_listen_fd = create_socket(skaddr_family(&g_listen_skaddr), SOCK_DGRAM);
+@@ -419,6 +425,34 @@
+     return ev_run(evloop, 0);
+ }
+ 
++
++/* return offset just past the question section, 0 on parse failure */
++static size_t dns_question_end(const unsigned char *msg, size_t msglen) {
++    size_t off = 12;
++    if (msglen < 12) return 0;
++    while (off < msglen) {
++        unsigned char len = msg[off];
++        if (len == 0) {
++            off += 1;
++            break;
++        }
++        if ((len & 0xC0) != 0) return 0;
++        off += (size_t)len + 1;
++        if (off > msglen) return 0;
++    }
++    if (off + 4 > msglen) return 0;
++    return off + 4;
++}
++
++/* turn the query into an empty NOERROR reply, return its length (0 on error) */
++static size_t dns_build_empty_reply(unsigned char *msg, size_t msglen, size_t qend) {
++    if (msglen < 12 || qend < 16 || qend > msglen) return 0;
++    msg[2] |= 0x80;                          /* QR = 1 */
++    msg[3] = (unsigned char)((msg[3] & 0x70) | 0x80); /* RA = 1, RCODE = 0 */
++    memset(msg + 6, 0, 6);                   /* AN/NS/AR counts = 0 */
++    return qend;
++}
++
+ static void udp_recvmsg_cb(evloop_t *evloop, evio_t *watcher __unused, int events __unused) {
+     ctx_t *ctx = malloc(sizeof(*ctx));
+ 
+@@ -436,6 +470,23 @@
+         log_info("recv from %s#%hu, nrecv:%zd", ip, port, nrecv);
+     }
+ 
++    if (has_flag(FLAG_FILTER_AAAA) && nrecv >= 12) {
++        unsigned char *msg = (unsigned char *)ctx->buffer + 2;
++        size_t qend = dns_question_end(msg, (size_t)nrecv);
++        if (qend) {
++            uint16_t qtype;
++            memcpy(&qtype, msg + qend - 4, sizeof(qtype));
++            if (ntohs(qtype) == 28) { /* AAAA */
++                size_t rlen = dns_build_empty_reply(msg, (size_t)nrecv, qend);
++                if (rlen) {
++                    sendto(g_listen_fd, msg, rlen, 0, &ctx->srcaddr.sa, skaddr_len(&ctx->srcaddr));
++                    if (verbose) log_info("filtered AAAA query, replied with empty answer");
++                    goto free_ctx;
++                }
++            }
++        }
++    }
++
+     uint16_t *p_msglen = (void *)ctx->buffer;
+     *p_msglen = htons(nrecv); /* msg length */
+ 
