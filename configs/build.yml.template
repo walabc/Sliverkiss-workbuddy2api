@@ -87,6 +87,15 @@ jobs:
           ls -l "$PKGDIR/patches/"
           grep -n 'filter out AAAA' "$PKGDIR/patches/"*.patch | head -3
 
+      - name: Patch ssr-plus init for hysteria2 Brutal bandwidth
+        run: |
+          cd openwrt
+          INIT=$(readlink -f package/feeds/helloworld/luci-app-ssr-plus)/root/etc/init.d/shadowsocksr
+          echo "init script: $INIT"
+          python3 "$GITHUB_WORKSPACE"/patches/ssrplus-brutal.py "$INIT"
+          grep -n 'brutal_up' "$INIT" | head -3
+          sh -n "$INIT"
+
       - name: Enable BBR in kernel config
         run: |
           cd openwrt
@@ -171,6 +180,17 @@ jobs:
           grep -aq "filter out AAAA queries" "$BIN" || { echo "AAAA filter string missing in dns2tcp"; exit 1; }
           grep -aq "\-A" "$BIN" || { echo "-A option string missing in dns2tcp"; exit 1; }
           echo "dns2tcp AAAA filter: OK"
+
+      - name: Verify Brutal patch in installed rootfs
+        run: |
+          cd openwrt
+          INIT=$(ls build_dir/target-*/root-*/etc/init.d/shadowsocksr 2>/dev/null | head -1)
+          echo "installed init: $INIT"
+          if [ -z "$INIT" ]; then echo "init script not found in rootfs"; exit 1; fi
+          grep -q "brutal_up" "$INIT" || { echo "brutal patch missing in rootfs init"; exit 1; }
+          test -f "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_up" || { echo "brutal_up default file missing"; exit 1; }
+          cat "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_up" "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_down"; echo
+          echo "brutal bandwidth defaults: OK"
 
       - name: Report images
         run: |
