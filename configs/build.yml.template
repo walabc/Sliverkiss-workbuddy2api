@@ -184,13 +184,30 @@ jobs:
       - name: Verify Brutal patch in installed rootfs
         run: |
           cd openwrt
+          test -f files/etc/ssrplus/brutal_up   || { echo "files/ brutal_up missing"; exit 1; }
+          test -f files/etc/ssrplus/brutal_down || { echo "files/ brutal_down missing"; exit 1; }
           INIT=$(ls build_dir/target-*/root-*/etc/init.d/shadowsocksr 2>/dev/null | head -1)
           echo "installed init: $INIT"
-          if [ -z "$INIT" ]; then echo "init script not found in rootfs"; exit 1; fi
-          grep -q "brutal_up" "$INIT" || { echo "brutal patch missing in rootfs init"; exit 1; }
-          test -f "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_up" || { echo "brutal_up default file missing"; exit 1; }
-          cat "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_up" "$(dirname "$(dirname "$INIT")")/etc/ssrplus/brutal_down"; echo
-          echo "brutal bandwidth defaults: OK"
+          [ -n "$INIT" ] || { echo "init script not found under root-*"; exit 1; }
+          grep -q "brutal_up" "$INIT" || { echo "brutal patch missing in installed init"; exit 1; }
+          echo "brutal defaults: $(cat files/etc/ssrplus/brutal_up) / $(cat files/etc/ssrplus/brutal_down)"
+
+      - name: Verify image rootfs contains patches and defaults
+        run: |
+          cd openwrt
+          IMG=$(ls bin/targets/$TARGET_DIR/*-sysupgrade.bin 2>/dev/null | head -1)
+          [ -n "$IMG" ] || { echo "no sysupgrade image"; exit 1; }
+          rm -rf /tmp/imgchk && mkdir -p /tmp/imgchk && tar -xf "$IMG" -C /tmp/imgchk
+          ROOT=$(ls /tmp/imgchk/*/root 2>/dev/null | head -1)
+          [ -n "$ROOT" ] || { echo "rootfs blob not found in image"; exit 1; }
+          unsquashfs -l "$ROOT" > /tmp/rootfs.txt
+          grep -q 'etc/ssrplus/brutal_up'   /tmp/rootfs.txt || { echo "brutal_up missing in image"; exit 1; }
+          grep -q 'etc/ssrplus/brutal_down' /tmp/rootfs.txt || { echo "brutal_down missing in image"; exit 1; }
+          grep -q 'usr/share/v2ray/geosite.dat' /tmp/rootfs.txt || { echo "geosite.dat missing in image"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/init.d/shadowsocksr | grep -q brutal_up || { echo "brutal patch missing in image init"; exit 1; }
+          unsquashfs -cat "$ROOT" usr/bin/dns2tcp > /tmp/d2t.bin
+          grep -aq "filter out AAAA" /tmp/d2t.bin || { echo "dns2tcp AAAA patch missing in image"; exit 1; }
+          echo "image content: brutal OK / geosite OK / dns2tcp OK"
 
       - name: Report images
         run: |
