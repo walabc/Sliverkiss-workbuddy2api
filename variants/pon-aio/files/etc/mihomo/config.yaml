@@ -1,0 +1,53 @@
+mixed-port: 7890
+tproxy-port: 7893
+redir-port: 7892
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: 0.0.0.0:9090
+geodata-mode: false
+geo-auto-update: false
+profile:
+  store-selected: true
+dns:
+  enable: true
+  listen: 0.0.0.0:7874
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  fallback:
+    - https://1.1.1.1/dns-query
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+tun:
+  enable: false
+proxy-providers:
+  SUB:
+    type: http
+    url: 'SUB_URL'
+    interval: 21600
+    path: ./providers/sub.yaml
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 600
+proxy-groups:
+  - name: PROXY
+    type: select
+    use: [SUB]
+    proxies: [DIRECT]
+rules:
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT,no-resolve
+  - MATCH,PROXY

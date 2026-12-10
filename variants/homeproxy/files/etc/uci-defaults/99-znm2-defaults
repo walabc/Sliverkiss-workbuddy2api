@@ -43,4 +43,8 @@ set firewall.@rule[-1].target='ACCEPT'
 commit firewall
 EOT
 
+# homeproxy 需要 dnsmasq 读取 /tmp/dnsmasq.d（否则它的 DNS 接管不会生效）
+uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
+uci -q commit dhcp
+
 exit 0

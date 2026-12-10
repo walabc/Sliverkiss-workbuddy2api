@@ -1,0 +1,21 @@
+table inet mihomo {
+	set lan4 {
+		type ipv4_addr
+		flags interval
+		elements = { 192.168.2.0/24 }
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+		ip saddr @lan4 ip daddr { 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } return
+		ip saddr @lan4 meta l4proto { tcp, udp } tproxy ip to :7893 meta mark set 0x1 accept
+	}
+
+	chain output {
+		type route hook output priority mangle; policy accept;
+		ip daddr 127.0.0.0/8 return
+		meta mark 0x1 return
+		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } return
+		meta l4proto { tcp, udp } meta mark set 0x1
+	}
+}

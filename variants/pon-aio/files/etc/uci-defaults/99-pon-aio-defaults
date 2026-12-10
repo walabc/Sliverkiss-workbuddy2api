@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# PON-AIO first-boot defaults
+#
+
+uci -q batch <<'EOT'
+set network.lan.ipaddr='192.168.2.1'
+set network.lan.netmask='255.255.255.0'
+set system.@system[0].hostname='PON-AIO'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+set dropbear.@dropbear[0].PasswordAuth='on'
+set dropbear.@dropbear[0].RootPasswordAuth='on'
+commit network
+commit system
+commit dropbear
+EOT
+
+# root 密码 = password（首启后立刻改）
+printf 'password\npassword\n' | passwd root >/dev/null 2>&1
+
+# WAN：PPPoE over PON 口
+uci -q batch <<'EOT'
+set network.wan=interface
+set network.wan.proto='pppoe'
+set network.wan.device='pon0'
+set network.wan.username='PPPOE_USER'
+set network.wan.password='PPPOE_PASS'
+set network.wan.ipv6='1'
+set network.wan.peerdns='0'
+set network.wan.dns='223.5.5.5 119.29.29.29'
+commit network
+EOT
+
+# IPTV 需要时取消注释并填 VLAN（无 IPTV 就保持关闭）
+# uci -q batch <<'EOT'
+# set network.iptv=interface
+# set network.iptv.proto='none'
+# set network.iptv.device='pon0.IPTV_VLAN'
+# commit network
+# EOT
+
+# DNS 全量交给 mihomo（fake-ip 与分流都在内核里做）
+uci -q batch <<'EOT'
+set dhcp.@dnsmasq[0].noresolv='1'
+delete dhcp.@dnsmasq[0].server
+add_list dhcp.@dnsmasq[0].server='127.0.0.1#7874'
+commit dhcp
+EOT
+
+# 目录与权限
+mkdir -p /etc/mihomo/providers
+chmod 700 /etc/mihomo
+
+# 防火墙：LAN 放行 mihomo 控制端口（仅内网）
+uci -q batch <<'EOT'
+add firewall rule
+set firewall.@rule[-1].name='Allow-Mihomo-Ctl-LAN'
+set firewall.@rule[-1].src='lan'
+set firewall.@rule[-1].proto='tcp'
+set firewall.@rule[-1].dest_port='9090 7890'
+set firewall.@rule[-1].target='ACCEPT'
+commit firewall
+EOT
+
+/etc/init.d/mihomo-aio enable
+/etc/init.d/mihomo-aio start
+
+exit 0
