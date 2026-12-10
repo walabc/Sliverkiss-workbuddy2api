@@ -80,6 +80,20 @@ jobs:
           grep -q '^CONFIG_DEFAULT_BBR=y$' "$GCFG" || printf 'CONFIG_DEFAULT_BBR=y\n' >> "$GCFG"
           grep -nE 'TCP_CONG_BBR|DEFAULT_(CUBIC|BBR)' "$GCFG"
 
+      - name: Harden homeproxy (deferred DNS hijack + local rule-sets)
+        run: |
+          cd openwrt
+          HP=$(readlink -f package/feeds/luci/luci-app-homeproxy)
+          echo "homeproxy: $HP"
+          python3 "$GITHUB_WORKSPACE"/variants/homeproxy/patches/fix-homeproxy.py \
+            "$HP/root/etc/init.d/homeproxy" \
+            "$HP/root/etc/homeproxy/scripts/generate_client.uc"
+          sh -n "$HP/root/etc/init.d/homeproxy"
+          grep -q 'HP_BRUTAL_SAFE_DNS' "$HP/root/etc/init.d/homeproxy" || { echo "deferred DNS patch missing"; exit 1; }
+          grep -q 'procd_add_jail_mount "$HP_DIR/ruleset/"' "$HP/root/etc/init.d/homeproxy" || { echo "jail ruleset mount missing"; exit 1; }
+          grep -q "path: '/etc/homeproxy/ruleset/geosite-cn.srs'" "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "local ruleset patch missing"; exit 1; }
+          echo "homeproxy hardening: OK"
+
       - name: Inject image files
         run: |
           mkdir -p openwrt/files
@@ -87,6 +101,8 @@ jobs:
           cp -a variants/homeproxy/files/. openwrt/files/
           chmod 755 openwrt/files/etc/uci-defaults/99-znm2-defaults
           find openwrt/files -type f | head -20
+          test -s openwrt/files/etc/homeproxy/ruleset/geosite-noncn.srs || { echo "ruleset files missing"; exit 1; }
+          ls -l openwrt/files/etc/homeproxy/ruleset/
 
       - name: Configure
         run: |
@@ -156,7 +172,11 @@ jobs:
             grep -q "$p" /tmp/rootfs.txt || { echo "MISSING in image: $p"; exit 1; }
           done
           unsquashfs -cat "$ROOT" etc/init.d/homeproxy | grep -q procd || { echo "homeproxy init invalid"; exit 1; }
-          echo "image content: sing-box / homeproxy / easytier / lucky / microsocks OK"
+          unsquashfs -cat "$ROOT" etc/init.d/homeproxy | grep -q 'HP_BRUTAL_SAFE_DNS' || { echo "image init missing deferred-DNS patch"; exit 1; }
+          for f in geoip-cn.srs geosite-cn.srs geosite-noncn.srs; do
+            grep -q "etc/homeproxy/ruleset/$f" /tmp/rootfs.txt || { echo "MISSING in image: ruleset/$f"; exit 1; }
+          done
+          echo "image content: sing-box / homeproxy(+hardening) / easytier / lucky / microsocks / local rulesets OK"
 
       - name: Report images
         run: |
