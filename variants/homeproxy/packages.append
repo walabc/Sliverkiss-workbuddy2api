@@ -1,0 +1,30 @@
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq60xx=y
+CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_zn_m2=y
+
+# ---- 科学上网：homeproxy + sing-box ----
+CONFIG_PACKAGE_luci-app-homeproxy=y
+CONFIG_PACKAGE_sing-box=y
+
+# ---- 组网 / 工具 ----
+CONFIG_PACKAGE_luci-app-easytier=y
+CONFIG_PACKAGE_easytier=y
+CONFIG_PACKAGE_luci-app-lucky=y
+CONFIG_PACKAGE_microsocks=y
+
+# ---- FullCone NAT + 透明代理依赖 ----
+CONFIG_PACKAGE_kmod-nft-fullcone=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-tun=y
+
+# ---- IPv6 ----
+CONFIG_PACKAGE_odhcp6c=y
+CONFIG_PACKAGE_odhcpd-ipv6only=y
+
+# ---- 无 WiFi（与主线固件保持一致，省空间）----
+CONFIG_PACKAGE_kmod-ath11k=n
+CONFIG_PACKAGE_kmod-ath11k-ahb=n
+CONFIG_PACKAGE_kmod-ath11k-pci=n
+CONFIG_PACKAGE_wpad-basic-mbedtls=n
+CONFIG_PACKAGE_wpad-openssl=n
+CONFIG_PACKAGE_ipq-wifi-zn_m2=n

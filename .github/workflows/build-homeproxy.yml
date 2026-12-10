@@ -1,0 +1,177 @@
+name: build-znm2-homeproxy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [znm2-build, main]
+    paths:
+      - 'variants/homeproxy/**'
+      - '.github/workflows/build-homeproxy.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: znm2-homeproxy
+  cancel-in-progress: true
+
+env:
+  SOURCE_REPO: https://github.com/LiBwrt/LibWrt
+  SOURCE_BRANCH: 25.12-nss
+  TARGET_DIR: qualcommax/ipq60xx
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/az /usr/local/.ghcup
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib \
+            gettext genisoimage git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
+            libpython3-dev libreadline-dev libssl-dev libtool llvm lrzsz libnsl-dev ninja-build p7zip \
+            p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev
+
+      - name: Clone LibWrt
+        run: git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
+
+      - name: Add third-party feeds
+        run: |
+          cd openwrt
+          cat >> feeds.conf.default <<'FEEDS'
+          src-git lucky https://github.com/gdy666/luci-app-lucky.git;main
+          src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main
+          FEEDS
+          sed -i 's/^ *//' feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a || true
+          ./scripts/feeds install -f luci-app-lucky luci-app-easytier
+
+      - name: Verify feeds
+        run: |
+          cd openwrt
+          for d in package/feeds/packages/sing-box package/feeds/luci/luci-app-homeproxy package/feeds/lucky/luci-app-lucky package/feeds/easytier/luci-app-easytier package/feeds/packages/microsocks; do
+            if [ ! -e "$d" ]; then echo "MISSING: $d"; ls package/feeds; exit 1; fi
+          done
+          echo "feeds ok"
+
+      - name: Enable BBR in kernel config
+        run: |
+          cd openwrt
+          GCFG=target/linux/generic/config-6.12
+          sed -i 's/^# CONFIG_TCP_CONG_BBR is not set$/CONFIG_TCP_CONG_BBR=y/' "$GCFG"
+          sed -i 's/^CONFIG_DEFAULT_CUBIC=y$/# CONFIG_DEFAULT_CUBIC is not set/' "$GCFG"
+          sed -i 's/^CONFIG_DEFAULT_TCP_CONG=.*/CONFIG_DEFAULT_TCP_CONG="bbr"/' "$GCFG"
+          grep -q '^CONFIG_DEFAULT_BBR=y$' "$GCFG" || printf 'CONFIG_DEFAULT_BBR=y\n' >> "$GCFG"
+          grep -nE 'TCP_CONG_BBR|DEFAULT_(CUBIC|BBR)' "$GCFG"
+
+      - name: Inject image files
+        run: |
+          mkdir -p openwrt/files
+          cp -a files/. openwrt/files/
+          cp -a variants/homeproxy/files/. openwrt/files/
+          chmod 755 openwrt/files/etc/uci-defaults/99-znm2-defaults
+          find openwrt/files -type f | head -20
+
+      - name: Configure
+        run: |
+          cd openwrt
+          cat > .config <<'TGT'
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq60xx=y
+          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_zn_m2=y
+          TGT
+          sed -i 's/^ *//' .config
+          make defconfig
+          cat ../variants/homeproxy/packages.append >> .config
+          make defconfig
+          grep -q '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_zn_m2=y' .config || { echo "target lost"; exit 1; }
+          for p in luci-app-homeproxy sing-box luci-app-lucky luci-app-easytier easytier microsocks kmod-nft-fullcone; do
+            grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "MISSING CONFIG: $p"; exit 1; }
+          done
+          cp .config ../build-homeproxy.config
+
+      - name: Restore dl cache
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: dl-homeproxy-${{ github.run_id }}
+          restore-keys: dl-homeproxy-
+
+      - name: Download sources
+        run: cd openwrt && make download -j8
+
+      - name: Provide host upx
+        run: |
+          cd openwrt
+          UPX_BIN=$(command -v upx-ucl || command -v upx || true)
+          [ -n "$UPX_BIN" ] || { echo "system upx not found"; exit 1; }
+          mkdir -p staging_dir/host/bin
+          ln -sf "$UPX_BIN" staging_dir/host/bin/upx
+          staging_dir/host/bin/upx --version | head -2
+
+      - name: Build firmware
+        run: |
+          cd openwrt
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Dump package logs on failure
+        if: failure()
+        run: |
+          cd openwrt
+          ls -t logs/*.txt 2>/dev/null | head -5 | while read f; do echo "===== $f ====="; tail -60 "$f"; done
+
+      - name: Verify BBR in built kernel config
+        run: |
+          cd openwrt
+          KCFG=$(ls build_dir/target-*/linux-*/linux-*/.config 2>/dev/null | head -1)
+          echo "kernel config: $KCFG"
+          grep -E '^CONFIG_(TCP_CONG_BBR|DEFAULT_BBR)=' "$KCFG" || { echo "BBR not enabled"; exit 1; }
+
+      - name: Verify image rootfs contains homeproxy stack
+        run: |
+          cd openwrt
+          IMG=$(ls bin/targets/$TARGET_DIR/*-sysupgrade.bin 2>/dev/null | head -1)
+          [ -n "$IMG" ] || { echo "no sysupgrade image"; exit 1; }
+          rm -rf /tmp/imgchk && mkdir -p /tmp/imgchk && tar -xf "$IMG" -C /tmp/imgchk
+          ROOT=$(ls /tmp/imgchk/*/root 2>/dev/null | head -1)
+          [ -n "$ROOT" ] || { echo "rootfs blob not found"; exit 1; }
+          unsquashfs -l "$ROOT" > /tmp/rootfs.txt
+          for p in usr/bin/sing-box usr/bin/easytier-core usr/bin/lucky etc/init.d/homeproxy etc/config/homeproxy usr/bin/microsocks; do
+            grep -q "$p" /tmp/rootfs.txt || { echo "MISSING in image: $p"; exit 1; }
+          done
+          unsquashfs -cat "$ROOT" etc/init.d/homeproxy | grep -q procd || { echo "homeproxy init invalid"; exit 1; }
+          echo "image content: sing-box / homeproxy / easytier / lucky / microsocks OK"
+
+      - name: Report images
+        run: |
+          cd openwrt
+          ls -lh bin/targets/$TARGET_DIR/ || true
+          IMG=$(ls bin/targets/$TARGET_DIR/*-sysupgrade.bin 2>/dev/null | head -1)
+          [ -n "$IMG" ] || { echo "no sysupgrade image produced"; exit 1; }
+          echo "IMG=$IMG bytes=$(stat -c%s "$IMG")"
+          grep -E '^(luci-app-homeproxy|sing-box|luci-app-easytier|easytier|luci-app-lucky|lucky|microsocks|kmod-qca-nss|kmod-nft-fullcone)' bin/targets/$TARGET_DIR/*.manifest | head -20 || true
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: znm2-homeproxy
+          retention-days: 14
+          path: |
+            openwrt/bin/targets/qualcommax/ipq60xx/*
+            build-homeproxy.config
