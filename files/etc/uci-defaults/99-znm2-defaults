@@ -79,8 +79,10 @@ commit shadowsocksr
 EOT
 fi
 
-# dnsmasq 过滤 AAAA：客户端优先拿 A 记录，避免 IPv6 直连绕过代理
-uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
+# AAAA 过滤：交给 SSR Plus 原生逻辑（只丢弃走代理的境外域名 AAAA），
+# 不用 dnsmasq 全局过滤，否则国内域名的 IPv6 也会被砍掉。
+# SSR Plus 的 filter_aaaa=1 需要 dns2tcp 支持 -A（本镜像已打补丁）。
+uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
 uci -q commit dhcp
 
 exit 0
