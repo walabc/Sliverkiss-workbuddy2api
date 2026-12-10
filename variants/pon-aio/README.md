@@ -19,6 +19,17 @@
 - `config.yaml`：`SUB_URL`；节点协议优先 `chacha20-ietf-poly1305`
 - 光口认证（LOID / SN / 密码 / 光校准）走固件的 PON/ONU 菜单，不在本变体里
 
+## 关于硬件卸载
+
+PE 只对 **forward 路径**的 5 元组流生效。代理在本机终结后，被 TPROXY 拦下的连接变成
+本机 socket，既不过 forward hook，PE 也不做 TLS/AEAD，所以：
+
+- 走 mihomo 的连接（含它判定 DIRECT 的）：全程 CPU，PE 帮不上
+- 只有 `cn4` 集合里的目的地址（以及保留地址/内网）会被 `return`，继续走 forward + PE
+
+想让 PE 真正吃满，唯一办法是把代理放到另一台设备（光猫只做桥接/转发），或改用内核态
+隧道（WireGuard/IPsec，部分 SoC 有 NSS/PPE 卸载与 crypto offload）。
+
 ## 容量
 
 - mihomo 二进制与 geosite/mmdb 编进 squashfs；`/etc/mihomo` 只放配置与 providers

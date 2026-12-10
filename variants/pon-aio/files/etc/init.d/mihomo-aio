@@ -14,6 +14,19 @@ load_datapath() {
 	ip rule add fwmark 1 lookup 100 2>/dev/null
 	ip route replace local default dev lo table 100 2>/dev/null
 	nft -f /etc/mihomo/tproxy.nft 2>/dev/null
+	load_cn_set
+}
+
+# 把国内 CIDR 灌进 cn4 集合；这批流量不进 tproxy，继续走 forward + PE 硬件转发
+load_cn_set() {
+	[ -s /etc/mihomo/cn.cidr ] || return 0
+	{
+		printf 'add element inet mihomo cn4 { '
+		sed -e 's/[[:space:]]*$/,/' /etc/mihomo/cn.cidr
+		printf ' }\n'
+	} > /tmp/cn-set.nft
+	nft -f /tmp/cn-set.nft 2>/dev/null
+	rm -f /tmp/cn-set.nft
 }
 
 clear_datapath() {

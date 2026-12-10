@@ -87,11 +87,13 @@ jobs:
           echo "homeproxy: $HP"
           python3 "$GITHUB_WORKSPACE"/variants/homeproxy/patches/fix-homeproxy.py \
             "$HP/root/etc/init.d/homeproxy" \
-            "$HP/root/etc/homeproxy/scripts/generate_client.uc"
+            "$HP/root/etc/homeproxy/scripts/generate_client.uc" \
+            "$HP/root/etc/homeproxy"
           sh -n "$HP/root/etc/init.d/homeproxy"
           grep -q 'HP_BRUTAL_SAFE_DNS' "$HP/root/etc/init.d/homeproxy" || { echo "deferred DNS patch missing"; exit 1; }
           grep -q 'procd_add_jail_mount "$HP_DIR/ruleset/"' "$HP/root/etc/init.d/homeproxy" || { echo "jail ruleset mount missing"; exit 1; }
           grep -q "path: '/etc/homeproxy/ruleset/geosite-cn.srs'" "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "local ruleset patch missing"; exit 1; }
+          test -s "$HP/root/etc/homeproxy/scripts/dns_hijack_wait.sh" || { echo "dns_hijack_wait.sh missing"; exit 1; }
           echo "homeproxy hardening: OK"
 
       - name: Inject image files
@@ -99,6 +101,7 @@ jobs:
           mkdir -p openwrt/files
           cp -a files/. openwrt/files/
           cp -a variants/homeproxy/files/. openwrt/files/
+          rm -rf openwrt/files/etc/ssrplus
           chmod 755 openwrt/files/etc/uci-defaults/99-znm2-defaults
           find openwrt/files -type f | head -20
           test -s openwrt/files/etc/homeproxy/ruleset/geosite-noncn.srs || { echo "ruleset files missing"; exit 1; }
@@ -176,6 +179,8 @@ jobs:
           for f in geoip-cn.srs geosite-cn.srs geosite-noncn.srs; do
             grep -q "etc/homeproxy/ruleset/$f" /tmp/rootfs.txt || { echo "MISSING in image: ruleset/$f"; exit 1; }
           done
+          grep -q 'etc/homeproxy/scripts/dns_hijack_wait.sh' /tmp/rootfs.txt || { echo "MISSING in image: dns_hijack_wait.sh"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "confdir='/tmp/dnsmasq.d'" || { echo "MISSING in image: dnsmasq confdir default"; exit 1; }
           echo "image content: sing-box / homeproxy(+hardening) / easytier / lucky / microsocks / local rulesets OK"
 
       - name: Report images

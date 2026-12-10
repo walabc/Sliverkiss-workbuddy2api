@@ -175,6 +175,7 @@ if __name__ == '__main__':
         print(__doc__)
         sys.exit(2)
     init_path, gen_path = sys.argv[1], sys.argv[2]
-    hp_root = sys.argv[3] if len(sys.argv) > 3 else os.path.dirname(os.path.dirname(init_path))
+    # 第三参数是 homeproxy 配置目录（含 scripts/），默认从 init 路径推导
+    hp_root = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.dirname(init_path)), 'etc', 'homeproxy')
     patch_init(init_path, hp_root)
     patch_generator(gen_path)

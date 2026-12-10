@@ -1,0 +1,7 @@
+table inet singbox {
+	set cn4 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+	}
+}

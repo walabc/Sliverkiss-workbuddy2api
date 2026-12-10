@@ -5,9 +5,18 @@ table inet mihomo {
 		elements = { 192.168.2.0/24 }
 	}
 
+	# 国内网段：不拦截，保持 forward 路径，交给 PE 硬件转发
+	# 由 init 脚本从 /etc/mihomo/cn.cidr 灌入
+	set cn4 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+	}
+
 	chain prerouting {
 		type filter hook prerouting priority mangle; policy accept;
 		ip saddr @lan4 ip daddr { 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } return
+		ip saddr @lan4 ip daddr @cn4 return
 		ip saddr @lan4 meta l4proto { tcp, udp } tproxy ip to :7893 meta mark set 0x1 accept
 	}
 

@@ -1,0 +1,13 @@
+CONFIG_PACKAGE_sing-box=y
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_dnsmasq-full=y
+CONFIG_PACKAGE_nftables=y
+CONFIG_PACKAGE_ip-full=y
+
+# 需要订阅接管/图形界面时再加 homeproxy，规则集用 srs
+# CONFIG_PACKAGE_luci-app-homeproxy=y
+
+CONFIG_PACKAGE_luci-app-ssr-plus=n
+CONFIG_PACKAGE_luci-app-openclash=n
+CONFIG_PACKAGE_mihomo=n
