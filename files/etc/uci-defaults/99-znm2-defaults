@@ -59,4 +59,28 @@ commit firewall
 EOT
 fi
 
+# SSR Plus 默认值：内置 DNS、AAAA 过滤、路由器自身走代理、订阅自动更新
+if [ -f /etc/config/shadowsocksr ]; then
+	uci -q batch <<'EOT'
+set shadowsocksr.@global[0].pdnsd_enable='7'
+set shadowsocksr.@global[0].filter_aaaa='1'
+set shadowsocksr.@global[0].ipv6_support='0'
+set shadowsocksr.@global[0].monitor_enable='1'
+set shadowsocksr.@global[0].dports='2'
+set shadowsocksr.@global[0].gfwlist_url='https://fastly.jsdelivr.net/gh/YW5vbnltb3Vz/domain-list-community@release/gfwlist.txt'
+set shadowsocksr.@global[0].chnroute_url='https://ispip.clang.cn/all_cn.txt'
+set shadowsocksr.@global[0].adblock_url='https://anti-ad.net/anti-ad-for-dnsmasq.conf'
+set shadowsocksr.@access_control[0].router_proxy='1'
+set shadowsocksr.@server_subscribe[0].auto_update='1'
+set shadowsocksr.@server_subscribe[0].config_auto_update_mode='0'
+set shadowsocksr.@server_subscribe[0].auto_update_day_time='4'
+set shadowsocksr.@server_subscribe[0].auto_update_min_time='0'
+commit shadowsocksr
+EOT
+fi
+
+# dnsmasq 过滤 AAAA：客户端优先拿 A 记录，避免 IPv6 直连绕过代理
+uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
+uci -q commit dhcp
+
 exit 0
