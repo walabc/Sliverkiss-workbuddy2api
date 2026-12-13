@@ -209,6 +209,25 @@ def patch_updater(path):
     print('updater: patched (mport -> server_ports, hy2 insecure)')
 
 
+
+def patch_fetch(path):
+    """订阅抓取：给 wGET 加 --no-check-certificate。
+
+    机场的订阅服务器常用 IP + 自签/域名证书，uclient-fetch 会直接报
+    "Server hostname does not match SSL certificate" 导致整条订阅拉不下来。
+    """
+    s = open(path).read()
+    if '--no-check-certificate' in s:
+        print('fetch: already patched')
+        return
+    old = '-qO- --user-agent'
+    if old not in s:
+        print('fetch: WARN anchor not found', file=sys.stderr)
+        return
+    open(path, 'w').write(s.replace(old, '-qO- --no-check-certificate --user-agent', 1))
+    print('fetch: patched (skip cert verify for subscriptions)')
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 3:
         print(__doc__)
@@ -219,3 +238,4 @@ if __name__ == '__main__':
     patch_init(init_path, hp_root)
     patch_generator(gen_path)
     patch_updater(os.path.join(hp_root, 'scripts', 'update_subscriptions.uc'))
+    patch_fetch(os.path.join(hp_root, 'scripts', 'homeproxy.uc'))
