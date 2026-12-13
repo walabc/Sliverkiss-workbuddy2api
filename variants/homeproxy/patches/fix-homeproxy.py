@@ -170,6 +170,45 @@ def patch_generator(path):
     print('generator: patched (local rule-sets)')
 
 
+
+def patch_updater(path):
+    """订阅更新脚本：解析 mport（端口跳跃）+ hy2 强制 insecure。
+
+    机场的 hysteria2 常用端口跳跃（URI 里的 mport=50000-53000），但 homeproxy
+    的解析器不认 mport，只连固定端口 → 连接超时；另外这类节点证书只有 CN 没有
+    SAN，sing-box 校验必失败，而本插件又不支持证书 pinning（certificate_public_key_sha256），
+    所以必须把 hy2 的 tls_insecure 置 1。
+    """
+    s = open(path).read()
+    if 'HP_MPORT' in s:
+        print('updater: already patched')
+        return
+
+    old = (
+        "\t\t\t\thysteria_obfs_type: params.obfs,\n"
+        "\t\t\t\thysteria_obfs_password: params['obfs-password'],\n"
+        "\t\t\t\ttls: '1',\n"
+        "\t\t\t\ttls_insecure: (params.insecure === '1') ? '1' : '0',\n"
+        "\t\t\t\ttls_sni: params.sni\n"
+    )
+    new = (
+        "\t\t\t\thysteria_obfs_type: params.obfs,\n"
+        "\t\t\t\thysteria_obfs_password: params['obfs-password'],\n"
+        "\t\t\t\t/* [HP_MPORT] 端口跳跃 mport=50000-53000 → sing-box server_ports 列表 */\n"
+        "\t\t\t\thysteria_hopping_port: (params.mport && index(params.mport, '-'))\n"
+        "\t\t\t\t\t? [replace(params.mport, '-', ':')] : null,\n"
+        "\t\t\t\ttls: '1',\n"
+        "\t\t\t\t/* [HP_INSECURE] hy2 证书无 SAN，插件不支持 pinning，只能跳过校验 */\n"
+        "\t\t\t\ttls_insecure: '1',\n"
+        "\t\t\t\ttls_sni: params.sni\n"
+    )
+    if old not in s:
+        print('updater: WARN anchor not found', file=sys.stderr)
+        return
+    open(path, 'w').write(s.replace(old, new, 1))
+    print('updater: patched (mport -> server_ports, hy2 insecure)')
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 3:
         print(__doc__)
@@ -179,3 +218,4 @@ if __name__ == '__main__':
     hp_root = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.dirname(init_path)), 'etc', 'homeproxy')
     patch_init(init_path, hp_root)
     patch_generator(gen_path)
+    patch_updater(os.path.join(hp_root, 'scripts', 'update_subscriptions.uc'))

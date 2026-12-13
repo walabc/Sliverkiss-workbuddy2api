@@ -94,6 +94,8 @@ jobs:
           grep -q 'procd_add_jail_mount "$HP_DIR/ruleset/"' "$HP/root/etc/init.d/homeproxy" || { echo "jail ruleset mount missing"; exit 1; }
           grep -q "path: '/etc/homeproxy/ruleset/geosite-cn.srs'" "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "local ruleset patch missing"; exit 1; }
           test -s "$HP/root/etc/homeproxy/scripts/dns_hijack_wait.sh" || { echo "dns_hijack_wait.sh missing"; exit 1; }
+          grep -q 'HP_MPORT' "$HP/root/etc/homeproxy/scripts/update_subscriptions.uc" || { echo "updater mport patch missing"; exit 1; }
+          grep -q 'HP_INSECURE' "$HP/root/etc/homeproxy/scripts/update_subscriptions.uc" || { echo "updater insecure patch missing"; exit 1; }
           echo "homeproxy hardening: OK"
 
       - name: Inject image files
