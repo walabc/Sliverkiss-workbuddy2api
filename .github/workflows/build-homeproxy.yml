@@ -187,6 +187,8 @@ jobs:
           done
           grep -q 'etc/homeproxy/scripts/dns_hijack_wait.sh' /tmp/rootfs.txt || { echo "MISSING in image: dns_hijack_wait.sh"; exit 1; }
           unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "confdir='/tmp/dnsmasq.d'" || { echo "MISSING in image: dnsmasq confdir default"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "set network.lan.ipaddr='192.168.2.1'" || { echo "MISSING in image: LAN default 192.168.2.1"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "passwd root" || { echo "MISSING in image: root password default"; exit 1; }
           echo "image content: sing-box / homeproxy(+hardening) / easytier / lucky / microsocks / local rulesets OK"
 
       - name: Report images

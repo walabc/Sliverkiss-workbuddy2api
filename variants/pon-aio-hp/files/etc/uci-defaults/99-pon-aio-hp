@@ -1,0 +1,27 @@
+#!/bin/sh
+#
+# PT1500-H10 / RTL9617C first-boot defaults
+#
+
+uci -q batch <<'EOT'
+set network.lan.ipaddr='192.168.2.1'
+set network.lan.netmask='255.255.255.0'
+set system.@system[0].hostname='PON-AIO'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+set dropbear.@dropbear[0].PasswordAuth='on'
+set dropbear.@dropbear[0].RootPasswordAuth='on'
+commit network
+commit system
+commit dropbear
+EOT
+
+# 默认管理员：root / password（首次登录后请立即修改）
+printf 'password\npassword\n' | passwd root >/dev/null 2>&1
+
+# BBR 需要 fq 作为默认 qdisc（kmod-tcp-bbr 只设拥塞控制算法）
+[ -e /etc/sysctl.d/13-default-qdisc.conf ] || \
+	echo 'net.core.default_qdisc=fq' > /etc/sysctl.d/13-default-qdisc.conf
+sysctl -w net.core.default_qdisc=fq >/dev/null 2>&1
+
+exit 0

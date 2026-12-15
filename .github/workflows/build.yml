@@ -207,6 +207,8 @@ jobs:
           unsquashfs -cat "$ROOT" etc/init.d/shadowsocksr | grep -q brutal_up || { echo "brutal patch missing in image init"; exit 1; }
           unsquashfs -cat "$ROOT" usr/bin/dns2tcp > /tmp/d2t.bin
           grep -aq "filter out AAAA" /tmp/d2t.bin || { echo "dns2tcp AAAA patch missing in image"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "set network.lan.ipaddr='192.168.2.1'" || { echo "MISSING in image: LAN default 192.168.2.1"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/uci-defaults/99-znm2-defaults | grep -q "passwd root" || { echo "MISSING in image: root password default"; exit 1; }
           echo "image content: brutal OK / geosite OK / dns2tcp OK"
 
       - name: Report images

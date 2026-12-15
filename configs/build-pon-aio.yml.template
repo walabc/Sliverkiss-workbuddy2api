@@ -1,0 +1,154 @@
+name: build-pon-aio
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [pon-aio-build, main]
+    paths:
+      - 'configs/**'
+      - 'patches/homeproxy/**'
+      - 'variants/pon-aio-hp/**'
+      - '.github/workflows/build-pon-aio.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SOURCE_REPO: https://github.com/crysister/rtl9617c-immortalwrt
+  SOURCE_BRANCH: master
+  TARGET_DIR: rtl9617c/generic
+  DEVICE: youhua_pt1500_h10_2p5g
+  VARIANT: pon-aio-hp
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/az /usr/local/.ghcup
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang clang-18 cmake cpio curl device-tree-compiler flex gawk \
+            gcc-multilib g++-multilib gettext genisoimage git gperf haveged help2man intltool \
+            libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool llvm llvm-18 lld-18 lrzsz libnsl-dev \
+            ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
+            python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev
+          # clang/llvm 的默认名字指向 -18（PE 裸机固件需要 llvm-objcopy/objdump）
+          for t in clang lld llvm-objcopy llvm-objdump; do
+            src=$(command -v ${t}-18 || true)
+            [ -n "$src" ] && sudo ln -sf "$src" /usr/local/bin/$t
+          done
+          clang --version | head -1
+          llvm-objcopy --version | head -1
+
+      - name: Install Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-unknown-linux-musl
+          cargo --version
+
+      - name: Clone ImmortalWrt (rtl9617c)
+        run: git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
+
+      - name: Update feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Verify rtl9617c feed
+        run: |
+          cd openwrt
+          for d in feeds/rtl9617c/rtl9617c-pon-control feeds/rtl9617c/rtl9617c-pe-offload \
+                   feeds/rtl9617c/luci-app-rtl9617c-pon feeds/rtl9617c/luci-app-rtl9617c-pe; do
+            [ -d "$d" ] || { echo "MISSING: $d"; ls feeds/rtl9617c 2>/dev/null; exit 1; }
+          done
+          ls feeds/rtl9617c
+
+      - name: Apply homeproxy fixes (walabc branches)
+        run: |
+          cd openwrt
+          git -C feeds/luci apply --verbose \
+            "$GITHUB_WORKSPACE/patches/homeproxy/001-walabc-homeproxy-fixes.patch"
+          HP=feeds/luci/applications/luci-app-homeproxy
+          grep -q 'dns_hijack_wait.sh' "$HP/root/etc/init.d/homeproxy" || { echo "dns hijack patch missing"; exit 1; }
+          grep -q 'wGET(url, user_agent, allow_insecure)' "$HP/root/etc/homeproxy/scripts/homeproxy.uc" || { echo "allow_insecure patch missing"; exit 1; }
+          grep -q 'server_ports' "$HP/root/etc/homeproxy/scripts/update_subscriptions.uc" || { echo "hy2 mport patch missing"; exit 1; }
+          sh -n "$HP/root/etc/init.d/homeproxy"
+          echo "homeproxy patched"
+
+      - name: Inject image files
+        run: |
+          cd openwrt
+          mkdir -p files
+          cp -a "$GITHUB_WORKSPACE/variants/$VARIANT/files/." files/
+          chmod 755 files/etc/uci-defaults/99-pon-aio-hp
+          find files -type f
+
+      - name: Configure
+        run: |
+          cd openwrt
+          cat > .config <<TGT
+          CONFIG_TARGET_rtl9617c=y
+          CONFIG_TARGET_rtl9617c_generic=y
+          CONFIG_TARGET_rtl9617c_generic_DEVICE_${DEVICE}=y
+          CONFIG_CCACHE=y
+          TGT
+          sed -i 's/^ *//' .config
+          make defconfig
+          cat "$GITHUB_WORKSPACE/variants/$VARIANT/packages.append" >> .config
+          make defconfig
+          grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${DEVICE}=y" .config || { echo "target lost"; exit 1; }
+          for p in rtl9617c-pe-offload luci-app-rtl9617c-pe luci-app-homeproxy sing-box \
+                   easytier luci-app-easytier luci-app-lucky kmod-nft-fullcone \
+                   kmod-nft-tproxy kmod-tcp-bbr dnsmasq-full odhcp6c; do
+            grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "MISSING PACKAGE: $p"; exit 1; }
+          done
+          grep -E 'CONFIG_PACKAGE_(kmod-qca-nss|rtl9617c-fxs)' .config || true
+          cp .config ../build.config
+
+      - name: Build
+        run: |
+          cd openwrt
+          export CCACHE_DIR="$HOME/.ccache"
+          make -j"$(nproc)" V=s 2>&1 | tail -n 200
+
+      - name: Report images
+        run: |
+          cd openwrt
+          ls -lh bin/targets/$TARGET_DIR/
+          IMG=$(ls bin/targets/$TARGET_DIR/*-squashfs-sysupgrade.itb 2>/dev/null | head -1)
+          [ -n "$IMG" ] || { echo "no sysupgrade image"; exit 1; }
+          echo "IMG=$IMG bytes=$(stat -c%s "$IMG")"
+          for p in rtl9617c-pe-offload luci-app-homeproxy sing-box easytier lucky \
+                   kmod-nft-fullcone kmod-tcp-bbr dnsmasq-full; do
+            grep -q "^${p} " bin/targets/$TARGET_DIR/*.manifest || echo "WARN: $p missing in manifest"
+          done
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pon-aio-firmware
+          retention-days: 14
+          path: |
+            openwrt/bin/targets/rtl9617c/generic/*
+            build.config
