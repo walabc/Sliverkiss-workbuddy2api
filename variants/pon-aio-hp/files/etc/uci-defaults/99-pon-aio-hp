@@ -19,6 +19,10 @@ EOT
 # 默认管理员：root / password（首次登录后请立即修改）
 printf 'password\npassword\n' | passwd root >/dev/null 2>&1
 
+# homeproxy 的 DNS 接管依赖 dnsmasq 支持 conf-dir（默认生成配置里没有 conf-dir 行）
+uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
+uci -q commit dhcp
+
 # BBR 需要 fq 作为默认 qdisc（kmod-tcp-bbr 只设拥塞控制算法）
 [ -e /etc/sysctl.d/13-default-qdisc.conf ] || \
 	echo 'net.core.default_qdisc=fq' > /etc/sysctl.d/13-default-qdisc.conf
