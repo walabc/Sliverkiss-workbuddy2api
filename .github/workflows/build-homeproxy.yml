@@ -20,8 +20,7 @@ env:
   SOURCE_BRANCH: 25.12-nss
   TARGET_DIR: qualcommax/ipq60xx
   HOMEPROXY_FORK: https://github.com/walabc/homeproxy-w.git
-  # LibWrt 25.12 feed ships sing-box 1.12.25 -> legacy DNS rules branch (no 1.14 evaluate/match_response)
-  HOMEPROXY_BRANCH: legacy-singbox-1.12
+  HOMEPROXY_BRANCH: main
 
 jobs:
   build:
@@ -94,13 +93,30 @@ jobs:
           grep -q 'dns_hijack_wait.sh' "$HP/root/etc/init.d/homeproxy" || { echo "deferred DNS patch missing"; exit 1; }
           test -s "$HP/root/etc/homeproxy/scripts/dns_hijack_wait.sh" || { echo "dns_hijack_wait.sh missing"; exit 1; }
           grep -q 'procd_add_jail_mount "$HP_DIR/ruleset/"' "$HP/root/etc/init.d/homeproxy" || { echo "jail ruleset mount missing"; exit 1; }
-          grep -q 'ruleset_spec' "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "local ruleset support missing"; exit 1; }
+          grep -q '^function ruleset_spec' "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "local ruleset support missing"; exit 1; }
+          grep -q 'match_response' "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "sing-box 1.14 DNS migration missing"; exit 1; }
+          grep -q "action: 'evaluate'" "$HP/root/etc/homeproxy/scripts/generate_client.uc" || { echo "sing-box 1.14 evaluate action missing"; exit 1; }
           grep -q 'hysteria_hopping_port' "$HP/root/etc/homeproxy/scripts/update_subscriptions.uc" || { echo "mport patch missing"; exit 1; }
           grep -q -- '--no-check-certificate' "$HP/root/etc/homeproxy/scripts/homeproxy.uc" || { echo "subscription fetch cert patch missing"; exit 1; }
           for f in geoip-cn.srs geosite-cn.srs geosite-noncn.srs; do
             test -s "$HP/root/etc/homeproxy/ruleset/$f" || { echo "ruleset missing in fork: $f"; exit 1; }
           done
           echo "maintained homeproxy fork: OK"
+
+      - name: Use sing-box v1.14.9 core (immortalwrt/packages master)
+        run: |
+          set -e
+          cd openwrt
+          rm -rf /tmp/ipkgs
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/packages.git /tmp/ipkgs
+          cd /tmp/ipkgs && git sparse-checkout set net/sing-box && cd -
+          rm -rf feeds/packages/net/sing-box
+          cp -a /tmp/ipkgs/net/sing-box feeds/packages/net/sing-box
+          SB=feeds/packages/net/sing-box/Makefile
+          grep -q '^PKG_VERSION:=1.14.9$' "$SB" || { echo "sing-box master feed is not 1.14.9"; grep -E '^PKG_VERSION' "$SB"; exit 1; }
+          grep -q '^PKG_HASH:=0ab5b568826632ee4e38354b269bf30d6737ac20639c48da03d4bc8c191beef3$' "$SB" || { echo "sing-box 1.14.9 hash mismatch"; exit 1; }
+          grep -E '^(PKG_VERSION|PKG_HASH)' "$SB"
+          echo "sing-box v1.14.9 core OK"
 
       - name: Inject image files
         run: |
@@ -183,6 +199,7 @@ jobs:
           unsquashfs -cat "$ROOT" etc/init.d/homeproxy | grep -q 'procd_add_jail_mount "$HP_DIR/ruleset/"' || { echo "image init missing ruleset jail mount"; exit 1; }
           unsquashfs -cat "$ROOT" etc/homeproxy/scripts/update_subscriptions.uc | grep -q 'hysteria_hopping_port' || { echo "image updater missing mport patch"; exit 1; }
           unsquashfs -cat "$ROOT" etc/homeproxy/scripts/homeproxy.uc | grep -q -- '--no-check-certificate' || { echo "image fetch missing cert patch"; exit 1; }
+          unsquashfs -cat "$ROOT" etc/homeproxy/scripts/generate_client.uc | grep -q 'match_response' || { echo "image generate_client missing 1.14 DNS migration"; exit 1; }
           for f in geoip-cn.srs geosite-cn.srs geosite-noncn.srs; do
             grep -q "etc/homeproxy/ruleset/$f" /tmp/rootfs.txt || { echo "MISSING in image: ruleset/$f"; exit 1; }
           done
@@ -200,6 +217,8 @@ jobs:
           [ -n "$IMG" ] || { echo "no sysupgrade image produced"; exit 1; }
           echo "IMG=$IMG bytes=$(stat -c%s "$IMG")"
           grep -E '^(luci-app-homeproxy|sing-box|luci-app-easytier|easytier|luci-app-lucky|lucky|microsocks|kmod-qca-nss|kmod-nft-fullcone)' bin/targets/$TARGET_DIR/*.manifest | head -20 || true
+          grep -q '^sing-box - 1.14.9-r' bin/targets/$TARGET_DIR/*.manifest || { echo "sing-box 1.14.9 not in manifest"; grep -E '^sing-box ' bin/targets/$TARGET_DIR/*.manifest; exit 1; }
+          echo "sing-box 1.14.9 core verified in manifest"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
