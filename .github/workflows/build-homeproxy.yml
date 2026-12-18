@@ -19,8 +19,8 @@ env:
   SOURCE_REPO: https://github.com/LiBwrt/LibWrt
   SOURCE_BRANCH: 25.12-nss
   TARGET_DIR: qualcommax/ipq60xx
-  HOMEPROXY_FORK: https://github.com/walabc/homeproxy.git
-  HOMEPROXY_BRANCH: walabc
+  HOMEPROXY_FORK: https://github.com/walabc/homeproxy-w.git
+  HOMEPROXY_BRANCH: main
 
 jobs:
   build:
@@ -82,7 +82,7 @@ jobs:
           grep -q '^CONFIG_DEFAULT_BBR=y$' "$GCFG" || printf 'CONFIG_DEFAULT_BBR=y\n' >> "$GCFG"
           grep -nE 'TCP_CONG_BBR|DEFAULT_(CUBIC|BBR)' "$GCFG"
 
-      - name: Use maintained homeproxy fork (walabc branch)
+      - name: Use maintained homeproxy-w (walabc/homeproxy-w @ main)
         run: |
           cd openwrt
           HP=package/feeds/luci/luci-app-homeproxy
