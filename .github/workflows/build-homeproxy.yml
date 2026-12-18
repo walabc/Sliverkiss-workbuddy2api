@@ -20,7 +20,8 @@ env:
   SOURCE_BRANCH: 25.12-nss
   TARGET_DIR: qualcommax/ipq60xx
   HOMEPROXY_FORK: https://github.com/walabc/homeproxy-w.git
-  HOMEPROXY_BRANCH: main
+  # LibWrt 25.12 feed ships sing-box 1.12.25 -> legacy DNS rules branch (no 1.14 evaluate/match_response)
+  HOMEPROXY_BRANCH: legacy-singbox-1.12
 
 jobs:
   build:
